@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torno Shop</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tonconnect/ui@6.2.2/dist/tonconnect-ui.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#fff;--fg:#111;--muted:#666}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17212b;--fg:#fff;--muted:#9aa7b4}}
+body{margin:0;padding:32px 20px;font-family:sans-serif;text-align:center;background:var(--bg);color:var(--fg)}
+img{width:88px;height:88px;border-radius:50%}
+#amount{font-size:32px;margin:16px 0}
+button{display:block;width:100%;border:0;border-radius:12px;padding:16px;margin-top:12px;font-size:17px;color:#fff;background:#31a24c}
+button.alt{background:transparent;color:var(--muted)}
+#status{color:var(--muted);line-height:1.8;min-height:3em}
+</style>
+</head>
+<body>
+<img src="icon.png" alt="">
+<div id="amount"></div>
+<div id="status"></div>
+<button id="pay">واریز با گرام</button>
+<button id="reset" class="alt">اتصال دوباره کیف پول</button>
+<script>
+// آدرس گیرنده ثابت است تا با دستکاری لینک عوض نشود.
+const WALLET = "UQApKVd1WVBw6MFZW1VXTSXWUIswWjuAMQ15-2jgYbw-HiCu";
+const tg = window.Telegram.WebApp;
+tg.ready();
+tg.expand();
+
+const q = new URLSearchParams(location.search);
+const amount = q.get("a"), payload = q.get("p"), until = Number(q.get("u"));
+const $ = id => document.getElementById(id);
+const say = text => $("status").textContent = text;
+
+const ui = new TON_CONNECT_UI.TonConnectUI({
+  manifestUrl: new URL("tonconnect-manifest.json", location.href).href
+});
+let waitingForWallet = false, sending = false;
+
+async function send() {
+  if (sending) return;
+  sending = true;
+  say("در کیف پول Confirm را بزنید.");
+  try {
+    await ui.sendTransaction({
+      validUntil: until,
+      network: "-239",
+      messages: [{ address: WALLET, amount: amount, payload: payload }]
+    });
+    $("pay").hidden = true;
+    $("reset").hidden = true;
+    say("✅ واریز ارسال شد. ربات پس از تأیید شبکه آن را ثبت می‌کند.");
+  } catch (e) {
+    console.error(e);
+    say("واریز انجام نشد. دوباره تلاش کنید.");
+  } finally {
+    sending = false;
+  }
+}
+
+function pay() {
+  if (Date.now() / 1000 >= until) return say("مهلت این سفارش تمام شده است. از ربات سفارش جدید بسازید.");
+  if (ui.connected) return send();
+  waitingForWallet = true;
+  ui.openModal();
+}
+
+if (!/^\d+$/.test(amount || "") || !payload || !until) {
+  $("pay").hidden = true;
+  $("reset").hidden = true;
+  say("این صفحه را از دکمه داخل ربات باز کنید.");
+} else {
+  $("amount").textContent = (Number(amount) / 1e9).toFixed(4) + " GRAM";
+  ui.onStatusChange(wallet => {
+    if (wallet && waitingForWallet) { waitingForWallet = false; send(); }
+  });
+  $("pay").onclick = pay;
+  // بدون لمس اضافه: اتصال قبلی را برمی‌گرداند و درخواست واریز را می‌فرستد.
+  ui.connectionRestored.then(() => pay());
+  $("reset").onclick = async () => {
+    sending = false;
+    if (ui.connected) await ui.disconnect();
+    pay();
+  };
+}
+</script>
+</body>
+</html>
